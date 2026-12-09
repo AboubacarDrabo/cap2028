@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cap 2028"><meta name="theme-color" content="#26418f">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
+<title>Cap 2028</title>
+<style>
+:root{--bg:#eef1f0;--card:#fff;--ink:#16211f;--mut:#5b6b68;--ac:#26418f;--ac2:#b7791f;--line:#d5dcda;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1716;--card:#18221f;--ink:#e8efed;--mut:#93a5a1;--ac:#8fa8ff;--ac2:#e0a94a;--line:#2a3835}}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,system-ui,sans-serif}
+#app{max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top,0px) + 16px) 16px calc(90px + env(safe-area-inset-bottom,0px))}
+h1{font:600 1.7rem/1.2 ui-serif,"New York",Georgia,serif;margin:.2em 0 .1em}
+h2{font:600 1rem ui-serif,Georgia,serif;margin:0 0 .6em;color:var(--ac)}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+.m{color:var(--mut);margin:.2em 0}.ok{color:#2f855a}.ko{color:#c53030}
+.chk{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.chk:last-child{border:0}
+input[type=checkbox]{width:24px;height:24px;accent-color:var(--ac);flex:none}
+input,textarea,select{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;margin:4px 0}
+button{font:inherit;color:inherit;cursor:pointer}
+.pill{border:1px solid var(--line);background:var(--bg);border-radius:20px;padding:6px 14px;margin:4px 6px 0 0}.pill.on{background:var(--ac);color:var(--bg);border-color:var(--ac)}
+.big{width:100%;text-align:left;background:var(--ac);color:var(--bg);border:0;border-radius:12px;padding:14px;font-weight:600;margin-top:6px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:12px 0}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:1;background:none;border:0;padding:14px 0;color:var(--mut)}nav button.on{color:var(--ac);font-weight:700;box-shadow:inset 0 3px var(--ac2)}
+body.locked nav{display:none}
+.bars{display:flex;align-items:flex-end;gap:3px;height:80px}.bars i{flex:1;background:var(--ac);border-radius:3px 3px 0 0;min-height:2px}
+.ar{font-size:6rem;text-align:center;line-height:1.4}
+a{color:var(--ac)}
+</style></head><body>
+<div id="app"></div>
+<nav id="nav"></nav>
+<script>
+'use strict';
+const LS='cap2028.vault',$=s=>document.querySelector(s),enc=new TextEncoder(),dec=new TextDecoder();
+let S=null,K=null,SALT=null,IT=600000;const ui={tab:'today',per:30};
+const iso=d=>d.toLocaleDateString('sv'),T=()=>iso(new Date());
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,9);
+const b64=b=>{let s='',u=new Uint8Array(b);for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)};
+const ub=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+/* ---------- Chiffrement : PBKDF2 (600 000 it.) + AES-GCM 256, tout en local ---------- */
+async function key(pw,salt,it){const m=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:it,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function seal(){if(!S||!K)return;const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},K,enc.encode(JSON.stringify(S)));localStorage.setItem(LS,JSON.stringify({v:1,it:IT,salt:b64(SALT),iv:b64(iv),ct:b64(ct)}))}
+async function open(o,pw){const s=ub(o.salt),k=await key(pw,s,o.it);const p=await crypto.subtle.decrypt({name:'AES-GCM',iv:ub(o.iv)},k,ub(o.ct));return{k,s,data:JSON.parse(dec.decode(p))}}
+let q=Promise.resolve(),tm;const save=()=>q=q.then(seal);const saveSoon=()=>{clearTimeout(tm);tm=setTimeout(save,500)};
+/* ---------- Données ---------- */
+const defaults=()=>({habits:['Sommeil avant 23 h','Lecture 30 min','Exercice de logique','Arabe 15 min','Une heure sans téléphone'].map(n=>({id:uid(),n})),log:{},journal:[],done:{},quiz:[],cards:{},rev:{},res:[],lastExport:null,books:[],goals:[],chal:{}});
+const getL=d=>S.log[d]||(S.log[d]={h:{},sleep:'',focus:0,note:''});
+const days=n=>[...Array(n)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-i);return iso(d)});
+const pct=d=>{const l=S.log[d];return l&&S.habits.length?S.habits.filter(h=>l.h[h.id]).length/S.habits.length:0};
+const streak=()=>{let n=0;for(const d of days(400)){if(pct(d)>=.6)n++;else if(d===T())continue;else break}return n};
+const daysTo=()=>Math.max(0,Math.ceil((new Date(2028,5,30)-new Date())/864e5));
+/* ---------- Programme (modifiable : tableau LESSONS) ---------- */
+const LESSONS=[
+['Logique','lg1','Valide ou solide ?','Un argument est valide quand, si les prémisses étaient vraies, la conclusion le serait nécessairement. La validité concerne la forme, pas la vérité du contenu. Il est solide s’il est valide et si ses prémisses sont réellement vraies. Piège fréquent : juger un argument sur la vérité de sa conclusion plutôt que sur le lien entre prémisses et conclusion.','Écrivez un argument invalide dont la conclusion est vraie, puis un argument valide dont la conclusion est fausse.',[
+['« Tous les politiciens mentent ; Marie ment ; donc Marie est politicienne. » Cet argument est :',['valide, car les prémisses sont plausibles','invalide : Marie peut mentir sans être politicienne','valide, car la conclusion est possible'],1,'Les prémisses disent que les politiciens mentent, pas que seuls eux mentent. La forme « Tous les A sont B ; x est B ; donc x est A » est invalide.'],
+['Un argument invalide peut-il avoir des prémisses vraies et une conclusion vraie ?',['Non : des prémisses vraies donnent toujours une conclusion vraie','Non : il serait alors solide','Oui : la conclusion peut être vraie par hasard, sans être garantie par les prémisses'],2,'La validité porte sur la garantie logique, pas sur la vérité effective de la conclusion.']]],
+['Logique','lg2','Sophismes','Un sophisme est un raisonnement qui paraît correct mais ne l’est pas : ad hominem (attaquer la personne plutôt que l’argument), homme de paille (réfuter une caricature), pétition de principe (supposer ce qu’on veut prouver), faux dilemme (réduire à deux options). Repérer un sophisme ne prouve pas que la conclusion est fausse, seulement que cet argument ne la prouve pas.','Trouvez un exemple de chaque sophisme dans un débat, une publicité ou une conversation de cette semaine.',[
+['« Ce médecin fume ; son conseil d’arrêter de fumer est donc faux. » Quel est le défaut ?',['Pente glissante','Faux dilemme','Ad hominem : l’incohérence de la personne ne réfute pas le conseil'],2,'Le conseil se juge sur les preuves médicales, pas sur la conduite de celui qui le donne.'],
+['« Ce journal est fiable : il le dit lui-même dans son éditorial. » Quel est le défaut ?',['Pétition de principe : on suppose la fiabilité pour la prouver','Homme de paille','Ad hominem'],0,'La conclusion est déjà contenue dans la prémisse. Il faut une preuve indépendante.']]],
+['Logique','lg3','Corrélation et causalité','Deux phénomènes qui varient ensemble ne sont pas forcément liés par une cause. Envisagez toujours : A cause B, B cause A, une troisième cause C produit les deux, ou le hasard. Pour établir une cause, on compare des groupes qui ne diffèrent que par le facteur étudié, idéalement tirés au sort.','Prenez une statistique entendue récemment et listez deux explications causales alternatives.',[
+['Les ventes de glaces et les noyades augmentent ensemble en été. Meilleure explication ?',['Les glaces causent des noyades','Une cause commune : la chaleur augmente les deux','Les noyades font vendre des glaces'],1,'La chaleur pousse à manger des glaces et à se baigner : c’est un facteur de confusion.'],
+['Pourquoi tirer au sort les participants d’une étude sur un médicament ?',['Pour réduire le coût','Pour que les groupes soient comparables en moyenne sur tous les autres facteurs','Pour obtenir des résultats plus vite'],1,'Le hasard répartit aussi les facteurs que l’on n’a pas pensé à mesurer.']]],
+['Logique','lg4','Biais et probabilités','Nos intuitions se trompent de façon prévisible. Le biais de confirmation nous fait chercher ce qui nous donne raison. L’oubli du taux de base nous fait ignorer la fréquence initiale d’un phénomène : un test fiable pour une maladie rare produit surtout des faux positifs. Remède : se demander ce qui pourrait vous donner tort et raisonner en nombres concrets (« sur 1 000 personnes… »).','Refaites le calcul du test médical sur 10 000 personnes et expliquez-le avec vos mots.',[
+['Une maladie touche 1 personne sur 1 000. Le test la détecte à coup sûr, mais donne 1 % de faux positifs. Vous êtes positif : probabilité approximative d’être malade ?',['environ 99 %','environ 50 %','environ 9 %'],2,'Sur 1 000 personnes : 1 malade positif et environ 10 faux positifs parmi les 999 sains. Seul 1 positif sur 11 est malade.'],
+['Pour tester votre conviction qu’un produit est excellent, quelle recherche est la plus informative ?',['Lire les avis 5 étoiles','Chercher les avis négatifs et voir s’ils sont fondés','Demander à des amis qui l’ont acheté'],1,'Un test informatif est celui qui peut vous donner tort.']]],
+['Épistémologie','ep1','Savoir, croire, justifier','Définition classique : savoir = croyance vraie justifiée. En 1963, Edmund Gettier a présenté des cas où ces trois conditions sont réunies sans qu’on veuille parler de savoir, parce que la vérité tient à un coup de chance. Les philosophes cherchent encore comment compléter la définition.','Expliquez à quelqu’un la différence entre croire, avoir raison par chance et savoir.',[
+['Vous regardez une horloge arrêtée qui indique midi, et il est exactement midi. Vous croyez qu’il est midi. Selon l’analyse de Gettier :',['c’est du savoir : la croyance est vraie et justifiée','la croyance est vraie et justifiée, mais vraie par chance : on hésite à parler de savoir','la croyance n’est pas vraie'],1,'Votre justification (l’horloge) ne peut pas expliquer que votre croyance soit vraie : c’est le hasard qui la rend vraie.']]],
+['Épistémologie','ep2','Falsifiabilité et sources','Selon Karl Popper, une théorie est scientifique si elle prend le risque d’être contredite par une observation possible. Une théorie qui s’accommode de tout ne dit rien. Par ailleurs, l’essentiel de nos connaissances vient du témoignage (livres, experts) : il justifie une croyance si la source est compétente, fiable et sans intérêt à nous tromper.','Pour une de vos convictions : qu’est-ce qui la rendrait fausse ? Sur quelle source repose-t-elle ?',[
+['« Un événement important arrivera un jour dans votre vie. » Cette affirmation est-elle falsifiable ?',['Oui, il suffit d’attendre','Non : aucune observation ne pourrait la contredire','Oui, car elle est précise'],1,'Une affirmation qui ne peut être démentie par aucun fait ne nous apprend rien de testable.'],
+['Quels critères rendent un témoignage fiable ?',['La confiance de la personne qui parle et son charisme','Le nombre de personnes qui le répètent','La compétence de la source, l’absence d’intérêt à tromper et la possibilité de vérifier'],2,'Mille personnes qui répètent la même rumeur ne forment pas mille sources indépendantes.']]],
+['Argumentation','ar1','Steelmanning et prémisses cachées','Avant de critiquer, reformulez la thèse adverse dans sa version la plus forte : son défenseur doit dire « oui, c’est ça ». Repérez aussi les prémisses implicites : « Il pleut, donc prends un parapluie » suppose que tu veux rester sec. Beaucoup de désaccords se jouent sur ces prémisses cachées.','Prenez un argument lu dans un article et écrivez ses prémisses cachées.',[
+['Vous résumez la position adverse et son défenseur répond « ce n’est pas ce que je pense ». Que faire ?',['Maintenir votre résumé s’il est logique','Reformuler jusqu’à ce qu’il reconnaisse sa position','Passer directement à la critique'],1,'Critiquer une version qu’il n’accepte pas, c’est l’homme de paille.'],
+['« Il pleut, donc prends un parapluie. » Quelle prémisse est cachée ?',['Les parapluies sont utiles en général','Il pleut beaucoup','Si tu veux rester sec quand il pleut, il faut un parapluie'],2,'Un argument peut devenir faux ou discutable dès que sa prémisse cachée l’est (ici : si tu ne veux pas rester sec).']]],
+['Philosophie morale','mo1','Conséquences, devoirs, vertus','Trois familles : le conséquentialisme (juger par les résultats, ex. l’utilitarisme), la déontologie (des devoirs valent quelles que soient les conséquences, ex. Kant) et l’éthique des vertus (quel caractère cultiver, ex. Aristote). Chacune a ses cas difficiles : la première peut justifier de sacrifier un innocent, la deuxième peut sembler rigide.','Appliquez les trois approches à un dilemme réel : concluent-elles pareil ?',[
+['Un meurtrier demande où se cache votre ami. Que soutient Kant (position stricte) ?',['Mentir est permis car cela sauve une vie','Cela dépend du caractère du menteur','Le mensonge reste interdit par principe, même dans ce cas'],2,'Kant défend cette position dans un texte célèbre. Beaucoup de philosophes la jugent trop rigide : c’est le type de cas qui oppose les approches.'],
+['Quelle question est centrale pour l’éthique des vertus ?',['Quelle sorte de personne dois-je devenir ?','Quelle règle universelle suivre ?','Quel résultat maximise le bonheur général ?'],0,'Les deux autres questions sont celles de la déontologie et du conséquentialisme.']]],
+['Philosophie des religions','re1','Argument cosmologique et problème du mal','On examine les arguments sans présupposer leur conclusion. Argument cosmologique (version du kalām) : tout ce qui commence à exister a une cause ; l’univers a commencé ; donc il a une cause. Problème du mal : tension entre un Dieu tout-puissant, parfaitement bon, et l’existence du mal. Pour chacun, on sépare la forme (valide ?) du contenu (prémisses vraies ?), puis on regarde les réponses de chaque camp (théodicées, libre arbitre…).','Pour l’un des deux : écrivez l’objection la plus forte et la meilleure réponse à cette objection.',[
+['Le problème du mal met en tension :',['la science et la foi','la toute-puissance et la bonté parfaite de Dieu avec l’existence du mal','la prière et le rituel'],1,'C’est la forme classique : si Dieu peut et veut empêcher le mal, pourquoi existe-t-il ?'],
+['Pour évaluer l’argument cosmologique ci-dessus, la première étape est de :',['compter les penseurs qui l’approuvent','vérifier si son auteur est croyant','vérifier s’il est valide, puis discuter chaque prémisse'],2,'On juge un argument sur sa structure et ses prémisses, pas sur la foi ou le nombre de ses défenseurs.']]],
+['Sciences islamiques','is1','Carte du champ et uṣūl al-fiqh','Le champ classique comprend : le Coran et ses sciences, le hadith, le fiqh, la ʿaqīda/kalām et la langue arabe. Les uṣūl al-fiqh sont la méthodologie qui explique comment on déduit des règles à partir des sources. Selon la majorité des écoles sunnites, les sources principales sont le Coran, la Sunna, l’ijmāʿ (consensus des savants) et le qiyās (analogie), avec des différences de méthode entre écoles.','Choisissez avec un enseignant ou une source de confiance un livre d’introduction et ajoutez-le dans Lectures.',[
+['Les uṣūl al-fiqh sont :',['un recueil de hadiths','la méthodologie pour déduire des règles à partir des sources','la biographie du Prophète'],1,'Le fiqh est le résultat (les règles) ; les uṣūl sont la méthode pour y arriver.'],
+['L’ijmāʿ désigne :',['l’analogie entre deux cas','le consensus des savants sur une question','l’interprétation personnelle libre'],1,'L’analogie, c’est le qiyās.']]],
+['Sciences islamiques','is2','Critique du hadith','Un hadith comprend l’isnād (chaîne de transmetteurs) et le matn (texte rapporté). La science du hadith évalue la chaîne (continuité, fiabilité des transmetteurs : ʿilm al-rijāl) et le texte. Les hadiths sont classés en degrés (par ex. ṣaḥīḥ, ḥasan, ḍaʿīf), avec des critères et des appréciations qui varient selon les spécialistes.','Ouvrez Sunnah.com : repérez l’isnād, le matn et le degré indiqué pour un hadith.',[
+['L’isnād est :',['le texte rapporté','un commentaire moderne','la chaîne des transmetteurs'],2,'Le texte lui-même s’appelle le matn.'],
+['Pourquoi étudie-t-on la fiabilité des transmetteurs (ʿilm al-rijāl) ?',['Pour dater le Coran','Pour évaluer la fiabilité d’un rapport','Pour classer les livres'],1,'Un rapport vaut ce que valent ceux qui l’ont transmis : c’est le même principe qu’évaluer une source.']]]
+];
+const mk=s=>s.split('|').map(l=>{const i=l.indexOf(' ');return[l.slice(0,i),l.slice(i+1)]});
+const DECK={a:mk('ا alif|ب bāʾ|ت tāʾ|ث thāʾ|ج jīm|ح ḥāʾ|خ khāʾ|د dāl|ذ dhāl|ر rāʾ|ز zāy|س sīn|ش shīn|ص ṣād|ض ḍād|ط ṭāʾ|ظ ẓāʾ|ع ʿayn|غ ghayn|ف fāʾ|ق qāf|ك kāf|ل lām|م mīm|ن nūn|ه hāʾ|و wāw|ي yāʾ'),
+v:mk('كتاب kitāb : livre|علم ʿilm : science, savoir|عقل ʿaql : raison, intellect|قلب qalb : cœur|نفس nafs : âme, soi|حق ḥaqq : vrai, droit|باطل bāṭil : faux, vain|دليل dalīl : preuve, indice|برهان burhān : démonstration|سؤال suʾāl : question|جواب jawāb : réponse|شك shakk : doute|يقين yaqīn : certitude|ظن ẓann : conjecture|فكر fikr : pensée|فهم fahm : compréhension|حكمة ḥikma : sagesse|عدل ʿadl : justice|صبر ṣabr : patience|أخلاق akhlāq : morale, mœurs|إيمان īmān : foi|دين dīn : religion|ماء māʾ : eau|بيت bayt : maison|يوم yawm : jour|ليل layl : nuit|شمس shams : soleil|قمر qamar : lune|أب ab : père|أم umm : mère|كبير kabīr : grand|صغير ṣaghīr : petit|جديد jadīd : nouveau|قديم qadīm : ancien|واحد wāḥid : un|اثنان ithnān : deux|ثلاثة thalātha : trois|مدرسة madrasa : école|طالب ṭālib : étudiant|معلم muʿallim : enseignant')};
+const ck=(k,f)=>(k==='v'?'v:':'')+f,BOX=[0,1,3,7,16,35];
+const due=k=>DECK[k].filter(c=>{const x=S.cards[ck(k,c[0])];return !x||x.due<=T()});
+const nDone=()=>LESSONS.filter(l=>S.done[l[1]]).length;
+const GK={l:['Leçons terminées',nDone],c:['Cartes arabes maîtrisées',()=>Object.values(S.cards).filter(c=>c.b>=4).length],ch:['Chapitres lus',()=>S.books.reduce((a,b)=>a+b.ch,0)]};
+const CH=['Choisissez une conviction forte. Écrivez la meilleure objection contre elle, comme si vous en étiez convaincu (5 lignes).','Repérez un raisonnement fautif lu ou entendu cette semaine. Nommez le sophisme et reformulez l’argument correctement.','Prenez une position opposée à la vôtre. Écrivez-la dans sa version la plus forte, au point que son défenseur l’approuve.','Une décision récente : appliquez les trois approches morales (conséquences, devoirs, vertus). Aboutissent-elles au même résultat ?','Une croyance que vous avez : sur quelles preuves repose-t-elle ? Qu’est-ce qui vous ferait changer d’avis ?','Une affirmation sur la science ou la religion entendue cette semaine : quelles preuves faudrait-il pour l’évaluer ?','Écrivez 5 mots arabes appris cette semaine, leur sens, et une phrase en français où vous les utilisez.','Bilan : une chose comprise cette semaine, une chose non comprise, et une question à creuser.'];
+const wk=()=>Math.floor(Date.now()/6048e5);
+/* ---------- Vues ---------- */
+function lockView(m=''){const first=!localStorage.getItem(LS);document.body.classList.add('locked');
+$('#app').innerHTML=`<h1>Cap 2028</h1><p class=m>${first?'Créez un mot de passe. Il chiffre vos données sur cet appareil et ne peut pas être récupéré : notez-le et faites des exports réguliers.':'Entrez votre mot de passe.'}</p><section><input id=pw type=password autocomplete="${first?'new-password':'current-password'}" placeholder="Mot de passe">${first?'<input id=pw2 type=password placeholder="Confirmer le mot de passe">':''}<p class=ko id=err>${m}</p><button class=big data-a="${first?'create':'unlock'}">${first?'Créer':'Déverrouiller'}</button></section>${first?'<section><h2>J’ai déjà une sauvegarde</h2><p class=m>Saisissez le mot de passe de la sauvegarde ci-dessus, puis choisissez le fichier.</p><input type=file id=rf accept=".json,application/json"></section>':''}`}
+function vToday(){const L=getL(T()),nx=LESSONS.find(l=>!S.done[l[1]]);
+const old=!S.lastExport||(new Date()-new Date(S.lastExport))/864e5>30;
+return`<h1>${new Date().toLocaleDateString('fr-CA',{weekday:'long',day:'numeric',month:'long'})}</h1>
+<p class=m>Série : ${streak()} j (jour validé : 60 % des habitudes) · ${daysTo()} jours avant juin 2028</p>
+${old?'<section><b>Pensez à exporter une sauvegarde</b> (Plus → Sauvegarde).</section>':''}
+<section><h2>Habitudes</h2>${S.habits.map(h=>`<label class=chk><input type=checkbox data-a=hab data-id="${h.id}" ${L.h[h.id]?'checked':''}><span>${esc(h.n)}</span></label>`).join('')||'<p class=m>Aucune habitude : ajoutez-en dans Plus.</p>'}</section>
+<section><h2>Sommeil et concentration</h2><label>Heures dormies<input type=number step=.25 min=0 max=14 data-f=sleep value="${esc(L.sleep)}"></label><div>Concentration ${[1,2,3,4,5].map(n=>`<button class="pill ${L.focus==n?'on':''}" data-a=focus data-n=${n}>${n}</button>`).join('')}</div></section>
+<section><h2>Intention du jour</h2><textarea rows=3 data-f=note>${esc(L.note)}</textarea></section>
+<section><h2>Défi de la semaine</h2><p>${esc(CH[wk()%CH.length])}</p><button class=big data-a=chal>${S.chal[wk()]?'Fait ✓ (le refaire)':'Répondre dans le journal'}</button></section>${nx?`<section><h2>Prochaine leçon</h2><button class=big data-a=lesson data-id=${nx[1]}>${esc(nx[2])}</button></section>`:''}`}
+function vLearn(){
+if(ui.lesson){const l=LESSONS.find(x=>x[1]===ui.lesson);return`<button class=pill data-a=back>‹ Retour</button><h1>${esc(l[2])}</h1><p class=m>${esc(l[0])}</p><section><p>${esc(l[3])}</p><p><b>Exercice :</b> ${esc(l[4])}</p></section>${(l[5]||[]).map((q,n)=>{const a=ui.ans[n];return`<section><h2>Question ${n+1}</h2><p>${esc(q[0])}</p>${q[1].map((o,i)=>`<button class=row data-a=ans data-n=${n} data-i=${i}>${esc(o)}${a==null?'':i===q[2]?' <span class=ok>✓</span>':i===a?' <span class=ko>✗</span>':''}</button>`).join('')}${a==null?'':`<p class=m>${esc(q[3])}</p>`}</section>`}).join('')}<button class=big data-a=done data-id=${l[1]}>${S.done[l[1]]?'Leçon terminée ✓ (revoir)':'Marquer comme terminée'}</button>`}
+if(ui.cards){const k=ui.cards,d=due(k),c=DECK[k].find(x=>x[0]===ui.cur)||d[0];const bk='<button class=pill data-a=back>‹ Retour</button>';
+if(!c)return`${bk}<h1>${k==='a'?'Alphabet arabe':'Vocabulaire arabe'}</h1><section>Rien à réviser aujourd’hui. Revenez demain.</section>`;ui.cur=c[0];
+return`${bk}<h1>${k==='a'?'Alphabet arabe':'Vocabulaire arabe'}</h1><p class=m>${d.length} carte(s) à réviser</p><section><div class=ar>${c[0]}</div>${ui.rev?`<p style="text-align:center;font-size:1.3rem">${esc(c[1])}</p><button class=pill data-a=rate data-ok=1>Su</button><button class=pill data-a=rate data-ok=0>Raté</button>`:'<button class=big data-a=reveal>Afficher la réponse</button>'}</section>`}
+if(ui.read)return`<button class=pill data-a=back>‹ Retour</button><h1>Lectures</h1><p class=m>À chaque chapitre : deux phrases. Elles vont aussi dans votre journal.</p>`+S.books.map(b=>`<section><h2>${esc(b.t)}</h2><p class=m>Chapitres terminés : ${b.ch}</p><input id="l-${b.id}" placeholder="Ce que j’ai appris"><input id="q-${b.id}" placeholder="Ce dont je doute"><button class=big data-a=chap data-id="${b.id}">Terminer le chapitre ${b.ch+1}</button></section>`).join('')+`<section><input id=bt placeholder="Titre du livre"><button class=big data-a=badd>Ajouter un livre</button></section>`;
+const tr=[...new Set(LESSONS.map(l=>l[0]))];
+return`<h1>Apprendre</h1><section><h2>Arabe</h2><button class=row data-a=cards data-k=a><span>Alphabet</span><span class=m>${due('a').length} à réviser</span></button><button class=row data-a=cards data-k=v><span>Vocabulaire (${DECK.v.length} mots)</span><span class=m>${due('v').length} à réviser</span></button></section><section><h2>Lectures</h2><button class=row data-a=read><span>Mes livres et chapitres</span><span class=m>${S.books.length}</span></button></section>`+tr.map(t=>`<section><h2>${esc(t)}</h2>${LESSONS.filter(l=>l[0]===t).map(l=>`<button class=row data-a=lesson data-id=${l[1]}><span>${esc(l[2])}</span><span class=ok>${S.done[l[1]]?'✓':''}</span></button>`).join('')}</section>`).join('')}
+function vJr(){return`<h1>Journal</h1><section><textarea id=j rows=6 placeholder="Écrire…">${esc(ui.pre||'')}</textarea><button class=big data-a=jsave>Enregistrer</button></section>`+S.journal.slice().reverse().map(e=>`<section><p class=m>${esc(e.d)} <button class=pill data-a=jdel data-id="${e.id}">Supprimer</button></p><div style="white-space:pre-wrap">${esc(e.t)}</div></section>`).join('')}
+function vBil(){const n=ui.per,ds=days(n),from=ds[n-1],av=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0;
+const lg=ds.map(d=>S.log[d]).filter(Boolean),sl=av(lg.map(l=>+l.sleep).filter(x=>x>0)),fo=av(lg.map(l=>+l.focus).filter(x=>x>0));
+const qz=S.quiz.filter(x=>x.d>=from),R=(a,b)=>`<div class=row><span>${a}</span><b>${b}</b></div>`;
+return`<h1>Bilans</h1>${[[7,'Semaine'],[30,'Mois'],[365,'Année']].map(p=>`<button class="pill ${n==p[0]?'on':''}" data-a=per data-n=${p[0]}>${p[1]}</button>`).join('')}
+${S.goals.length?`<section><h2>Objectifs</h2>${S.goals.map(g=>{const v=GK[g.k][1](),p=Math.min(100,Math.round(v/g.n*100));return`<p style="margin:10px 0 4px">${GK[g.k][0]} : ${v} / ${g.n} (d’ici le ${esc(g.by)}) — ${p} %</p><div style="background:var(--line);border-radius:6px;height:8px"><div style="width:${p}%;background:var(--ac);height:8px;border-radius:6px"></div></div>`}).join('')}</section>`:''}<section><h2>Habitudes, 28 derniers jours</h2><div class=bars>${days(28).reverse().map(d=>`<i style="height:${Math.round(pct(d)*100)}%" title="${d}"></i>`).join('')}</div></section>
+<section>${R('Habitudes réalisées',Math.round(av(ds.map(pct))*100)+' %')}${R('Sommeil moyen',sl?sl.toFixed(1)+' h':'—')}${R('Concentration moyenne',fo?fo.toFixed(1)+' / 5':'—')}${R('Leçons terminées',Object.values(S.done).filter(d=>d>=from).length)}${R('Réussite aux questions',qz.length?Math.round(av(qz.map(x=>x.ok))*100)+' % ('+qz.length+')':'—')}${R('Alphabet maîtrisé',Object.entries(S.cards).filter(([k,c])=>!k.startsWith('v:')&&c.b>=4).length+' / 28')}${R('Vocabulaire maîtrisé',Object.entries(S.cards).filter(([k,c])=>k.startsWith('v:')&&c.b>=4).length+' / '+DECK.v.length)}${R('Entrées de journal',S.journal.filter(j=>j.d>=from).length)}${R('Série actuelle',streak()+' j')}</section>`}
+function vMore(){return`<h1>Plus</h1>
+<section><h2>Habitudes</h2>${S.habits.map(h=>`<div class=row><span>${esc(h.n)}</span><button class=pill data-a=hdel data-id="${h.id}">Retirer</button></div>`).join('')}<input id=hn placeholder="Nouvelle habitude"><button class=big data-a=hadd>Ajouter</button></section>
+<section><h2>Bibliothèque</h2>${S.res.map(r=>`<div class=row><span>${/^https?:\/\//.test(r.u)?`<a href="${esc(r.u)}" target=_blank rel=noopener>${esc(r.t)}</a>`:esc(r.t)+' <span class=m>'+esc(r.u)+'</span>'}</span><button class=pill data-a=rdel data-id="${r.id}">✕</button></div>`).join('')||'<p class=m>Livres, cours, articles à lire.</p>'}<input id=rt placeholder="Titre"><input id=ru placeholder="Lien ou note"><button class=big data-a=radd>Ajouter</button></section>
+<section><h2>Objectifs</h2>${S.goals.map(g=>`<div class=row><span>${GK[g.k][0]} : ${g.n} d’ici le ${esc(g.by)}</span><button class=pill data-a=gdel data-id="${g.id}">Retirer</button></div>`).join('')}<select id=gk><option value=l>Leçons terminées</option><option value=c>Cartes arabes maîtrisées</option><option value=ch>Chapitres lus</option></select><input id=gn type=number min=1 placeholder="Nombre à atteindre"><input id=gd type=date><button class=big data-a=gadd>Ajouter l’objectif</button></section>
+<section><h2>Sauvegarde chiffrée</h2><p class=m>Dernier export : ${esc(S.lastExport||'jamais')}. Le fichier est chiffré avec votre mot de passe actuel.</p><button class=big data-a=export>Exporter</button><p class=m style="margin-top:14px">Restaurer (remplace les données actuelles) :</p><input id=rpw type=password placeholder="Mot de passe de la sauvegarde"><input type=file id=rf2 accept=".json,application/json"></section>
+<section><h2>Sécurité</h2><input id=npw type=password placeholder="Nouveau mot de passe (8 caractères min.)"><button class=big data-a=chpw>Changer le mot de passe</button><button class=big data-a=lock>Verrouiller maintenant</button><p class=m>Verrouillage automatique après 5 min en arrière-plan. Installez l’app sur l’écran d’accueil et exportez régulièrement : iOS peut effacer les données d’un site si son stockage est purgé.</p></section>`}
+const TABS=[['today','Jour',vToday],['learn','Apprendre',vLearn],['jr','Journal',vJr],['bil','Bilans',vBil],['more','Plus',vMore]];
+function render(){if(!S)return lockView();document.body.classList.remove('locked');const t=TABS.find(x=>x[0]===ui.tab);$('#app').innerHTML=t[2]();$('#nav').innerHTML=TABS.map(x=>`<button class="${x[0]===ui.tab?'on':''}" data-a=tab data-id=${x[0]}>${x[1]}</button>`).join('')}
+/* ---------- Actions ---------- */
+function load(r,o,tab){K=r.k;SALT=r.s;IT=o.it;S=Object.assign(defaults(),r.data);ui.tab=tab||'today';ui.lesson=ui.cards=null;render()}
+const A={
+tab:d=>{ui.tab=d.id;ui.lesson=ui.cards=ui.read=null;render()},
+hab:(d,e)=>{getL(T()).h[d.id]=e.checked;save();render()},
+focus:d=>{getL(T()).focus=+d.n;save();render()},
+lesson:d=>{ui.tab='learn';ui.lesson=d.id;ui.ans={};render()},back:()=>{ui.lesson=ui.cards=ui.read=null;render()},
+ans:d=>{const l=LESSONS.find(x=>x[1]===ui.lesson),n=+d.n;if(ui.ans[n]!=null)return;ui.ans[n]=+d.i;S.quiz.push({d:T(),id:l[1],ok:+d.i===l[5][n][2]?1:0});save();render()},
+done:d=>{S.done[d.id]=T();save();ui.lesson=null;render()},
+cards:d=>{ui.cards=d.k;ui.rev=false;ui.cur=null;render()},reveal:()=>{ui.rev=true;render()},
+rate:d=>{const k=ck(ui.cards,ui.cur),c=S.cards[k]||{b:0};c.b=d.ok==='1'?Math.min(c.b+1,5):0;const dt=new Date();dt.setDate(dt.getDate()+BOX[c.b]);c.due=iso(dt);S.cards[k]=c;S.rev[T()]=(S.rev[T()]||0)+1;ui.rev=false;const n=due(ui.cards).filter(l=>l[0]!==ui.cur);ui.cur=n.length?n[0][0]:null;save();render()},
+jsave:()=>{const t=$('#j').value.trim();if(!t)return;S.journal.push({id:uid(),d:T(),t});if(ui.ck){S.chal[ui.ck]=1;ui.ck=null}ui.pre='';save();render()},
+jdel:d=>{if(confirm('Supprimer cette entrée ?')){S.journal=S.journal.filter(e=>e.id!==d.id);save();render()}},
+per:d=>{ui.per=+d.n;render()},
+hadd:()=>{const n=$('#hn').value.trim();if(n){S.habits.push({id:uid(),n});save();render()}},
+hdel:d=>{if(confirm('Retirer cette habitude ? L’historique est conservé.')){S.habits=S.habits.filter(h=>h.id!==d.id);save();render()}},
+radd:()=>{const t=$('#rt').value.trim();if(t){S.res.push({id:uid(),t,u:$('#ru').value.trim()});save();render()}},
+rdel:d=>{S.res=S.res.filter(r=>r.id!==d.id);save();render()},
+export:async()=>{S.lastExport=T();await seal();const txt=localStorage.getItem(LS),f=new File([txt],`cap2028-${T()}.json`,{type:'application/json'});
+ if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});render();return}catch(e){if(e.name==='AbortError')return}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();render()},
+chpw:async()=>{const p=$('#npw').value;if(p.length<8)return alert('8 caractères minimum.');SALT=crypto.getRandomValues(new Uint8Array(16));IT=600000;K=await key(p,SALT,IT);await seal();$('#npw').value='';alert('Mot de passe changé.')},
+read:()=>{ui.read=true;render()},
+badd:()=>{const t=$('#bt').value.trim();if(t){S.books.push({id:uid(),t,ch:0});save();render()}},
+chap:d=>{const b=S.books.find(x=>x.id===d.id),l=$('#l-'+d.id).value.trim(),q=$('#q-'+d.id).value.trim();if(!l&&!q)return alert('Écrivez au moins une phrase.');b.ch++;S.journal.push({id:uid(),d:T(),t:`📖 ${b.t}, chapitre ${b.ch}\nAppris : ${l}\nDoute : ${q}`});save();render()},
+chal:()=>{ui.tab='jr';ui.pre='Défi : '+CH[wk()%CH.length]+'\n\n';ui.ck=wk();render()},
+gadd:()=>{const n=+$('#gn').value,by=$('#gd').value;if(!n||!by)return alert('Indiquez un nombre et une date.');S.goals.push({id:uid(),k:$('#gk').value,n,by});save();render()},
+gdel:d=>{S.goals=S.goals.filter(g=>g.id!==d.id);save();render()},
+lock:()=>{S=K=null;render()},
+unlock:async()=>{const pw=$('#pw').value;$('#err').textContent='Déchiffrement…';try{const o=JSON.parse(localStorage.getItem(LS)),r=await open(o,pw);load(r,o)}catch{$('#err').textContent='Mot de passe incorrect.'}},
+create:async()=>{const p=$('#pw').value;if(p.length<8)return $('#err').textContent='8 caractères minimum.';if(p!==$('#pw2').value)return $('#err').textContent='Les mots de passe diffèrent.';$('#err').textContent='Chiffrement…';
+ SALT=crypto.getRandomValues(new Uint8Array(16));IT=600000;K=await key(p,SALT,IT);S=defaults();await seal();navigator.storage?.persist?.();render()}
+};
+async function restore(file,pw,tab){try{const o=JSON.parse(await file.text()),r=await open(o,pw);localStorage.setItem(LS,JSON.stringify(o));load(r,o,tab);alert('Sauvegarde restaurée.')}catch{alert('Fichier invalide ou mot de passe incorrect.')}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)A[b.dataset.a]?.(b.dataset,b)});
+document.addEventListener('input',e=>{const f=e.target.dataset.f;if(f&&S){getL(T())[f]=e.target.value;saveSoon()}});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='rf'&&t.files[0])restore(t.files[0],$('#pw').value);if(t.id==='rf2'&&t.files[0])restore(t.files[0],$('#rpw').value,'more')});
+let hid=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)hid=Date.now();else if(S&&hid&&Date.now()-hid>3e5){S=K=null;render()}});
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+render();
+</script></body></html>
